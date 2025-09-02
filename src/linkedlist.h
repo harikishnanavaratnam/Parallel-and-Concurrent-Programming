@@ -8,13 +8,13 @@ typedef struct node {
     struct node *next;
 } node_t;
 
-typedef enum { SERIAL, MUTEX, RWLOCK } mode_t;
+typedef enum { SERIAL, MUTEX, RWLOCK } sync_mode_t;
 
 void initialize_list();
 void free_list();
-int Member(int value, mode_t mode);
-int Insert(int value, mode_t mode);
-int Delete(int value, mode_t mode);
+int Member(int value, sync_mode_t mode);
+int Insert(int value, sync_mode_t mode);
+int Delete(int value, sync_mode_t mode);
 
 void set_locks();   // initialize mutex/rwlock
 void destroy_locks();

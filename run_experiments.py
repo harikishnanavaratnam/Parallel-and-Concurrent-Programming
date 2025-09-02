@@ -8,6 +8,7 @@ import pandas as pd
 from scipy import stats
 import time
 import os
+from matplotlib.ticker import MultipleLocator
 
 class ExperimentRunner:
     def __init__(self, binary_path="./linkedlist_test.exe"):
@@ -47,7 +48,7 @@ class ExperimentRunner:
             return None
             
     def run_with_confidence_interval(self, n, m, mm, mi, md, threads, mode, 
-                                   target_accuracy=0.05, max_runs=200, initial_runs=10):
+                                   target_accuracy=0.05, max_runs=250, initial_runs=10):
         """Run experiments until we achieve target accuracy (±5% at 95% confidence)"""
         times = []
         seeds = []
@@ -185,12 +186,12 @@ class ExperimentRunner:
         print(f"Results saved to {filename}")
     
     def plot_results(self, case_name, case_data):
-        """Create plots for a specific case"""
+        """Create plots for a specific case and return (performance_fig, speedup_fig)"""
         modes = ['serial', 'mutex', 'rwlock']
         colors = ['blue', 'red', 'green']
         markers = ['o', 's', '^']
         
-        plt.figure(figsize=(10, 6))
+        fig_perf, ax_perf = plt.subplots(figsize=(10, 6))
         
         for i, mode in enumerate(modes):
             if mode == 'serial':
@@ -209,22 +210,24 @@ class ExperimentRunner:
                         means.append(np.nan)
                         stds.append(np.nan)
             
-            plt.errorbar(threads, means, yerr=stds, 
-                        label=mode.capitalize(), 
-                        color=colors[i], marker=markers[i], 
-                        capsize=5, capthick=2, linewidth=2, markersize=8)
+            ax_perf.errorbar(threads, means, yerr=stds, 
+                             label=mode.capitalize(), 
+                             color=colors[i], marker=markers[i], 
+                             capsize=5, capthick=2, linewidth=2, markersize=8)
         
-        plt.xlabel('Number of Threads')
-        plt.ylabel('Execution Time (seconds)')
-        plt.title(f'Performance Comparison - {case_name.upper()}')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        plt.xscale('log', base=2)
-        plt.xticks([1, 2, 4, 8], [1, 2, 4, 8])
+        ax_perf.set_xlabel('Number of Threads')
+        ax_perf.set_ylabel('Execution Time (seconds)')
+        ax_perf.set_title(f'Performance Comparison - {case_name.upper()}')
+        ax_perf.legend()
+        ax_perf.grid(True, alpha=0.3)
+        ax_perf.set_xscale('log', base=2)
+        ax_perf.set_xticks([1, 2, 4, 8])
+        ax_perf.set_xticklabels([1, 2, 4, 8])
         
-        plt.figure(figsize=(10, 6))
+        fig_speed, ax_speed = plt.subplots(figsize=(10, 6))
         serial_mean = case_data['serial'][1]['mean']
         
+        max_speedup_observed = 0.0
         for i, mode in enumerate(modes):
             if mode == 'serial':
                 continue
@@ -240,25 +243,60 @@ class ExperimentRunner:
                     )
                     speedups.append(speedup)
                     speedup_stds.append(speedup_std)
+                    if not np.isnan(speedup):
+                        max_speedup_observed = max(max_speedup_observed, speedup)
                 else:
                     speedups.append(np.nan)
                     speedup_stds.append(np.nan)
             
-            plt.errorbar(threads, speedups, yerr=speedup_stds,
-                        label=f'{mode.capitalize()} Speedup',
-                        color=colors[i], marker=markers[i],
-                        capsize=5, capthick=2, linewidth=2, markersize=8)
+            ax_speed.errorbar(threads, speedups, yerr=speedup_stds,
+                              label=f'{mode.capitalize()} Speedup',
+                              color=colors[i], marker=markers[i],
+                              capsize=5, capthick=2, linewidth=2, markersize=8)
         
-        plt.xlabel('Number of Threads')
-        plt.ylabel('Speedup')
-        plt.title(f'Speedup vs Serial - {case_name.upper()}')
-        plt.legend()
-        plt.grid(True, alpha=0.3)
-        plt.xscale('log', base=2)
-        plt.xticks([1, 2, 4, 8], [1, 2, 4, 8])
+        ax_speed.set_xlabel('Number of Threads')
+        ax_speed.set_ylabel('Speedup')
+        ax_speed.set_title(f'Speedup vs Serial - {case_name.upper()}')
+        ax_speed.legend()
+        ax_speed.grid(True, alpha=0.3)
+        ax_speed.set_xscale('log', base=2)
+        ax_speed.set_xticks([1, 2, 4, 8])
+        ax_speed.set_xticklabels([1, 2, 4, 8])
         
-        plt.plot(threads, threads, 'k--', alpha=0.5, label='Ideal Speedup')
-        plt.legend()
+        ax_speed.plot(threads, threads, 'k--', alpha=0.5, label='Ideal Speedup')
+        ax_speed.legend()
+
+        # Adaptive y-axis scaling and tick density to avoid cluttered labels
+        try:
+            observed_max = max_speedup_observed if max_speedup_observed > 0 else 1.0
+            headroom = 1.15
+            candidate_limit = observed_max * headroom
+            ideal_cap = max(threads)
+            upper_limit = min(max(candidate_limit, 1.0), ideal_cap)
+            upper_limit = np.ceil(upper_limit * 10.0) / 10.0
+            ax_speed.set_ylim(0, upper_limit)
+        except Exception:
+            ax_speed.set_ylim(0, 2.0)
+
+        y_range = ax_speed.get_ylim()[1] - ax_speed.get_ylim()[0]
+        if y_range <= 1.0:
+            ax_speed.yaxis.set_major_locator(MultipleLocator(0.1))
+            ax_speed.yaxis.set_minor_locator(MultipleLocator(0.05))
+        elif y_range <= 2.0:
+            ax_speed.yaxis.set_major_locator(MultipleLocator(0.2))
+            ax_speed.yaxis.set_minor_locator(MultipleLocator(0.1))
+        elif y_range <= 4.0:
+            ax_speed.yaxis.set_major_locator(MultipleLocator(0.5))
+            ax_speed.yaxis.set_minor_locator(MultipleLocator(0.25))
+        else:
+            ax_speed.yaxis.set_major_locator(MultipleLocator(1.0))
+            ax_speed.yaxis.set_minor_locator(MultipleLocator(0.5))
+
+        # Hide minor tick labels to reduce clutter; keep minor tick marks
+        ax_speed.tick_params(axis='y', which='minor', labelleft=False)
+        fig_speed.tight_layout()
+
+        return fig_perf, fig_speed
     
     def generate_all_plots(self):
         """Generate all plots"""
@@ -269,10 +307,12 @@ class ExperimentRunner:
         }
         
         for case_name, case_data in self.results.items():
-            self.plot_results(case_name, case_data)
-            plt.savefig(f'{case_name}_performance.png', dpi=300, bbox_inches='tight')
-            plt.savefig(f'{case_name}_speedup.png', dpi=300, bbox_inches='tight')
-        
+            fig_perf, fig_speed = self.plot_results(case_name, case_data)
+            fig_perf.savefig(f'{case_name}_performance.png', dpi=300, bbox_inches='tight')
+            fig_speed.savefig(f'{case_name}_speedup.png', dpi=300, bbox_inches='tight')
+            plt.close(fig_perf)
+            plt.close(fig_speed)
+
         plt.show()
 
 def main():
